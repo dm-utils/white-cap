@@ -215,6 +215,57 @@ jobs:
           path: build/web
           if-no-files-found: ignore
 
+      - name: Play version to Cloudflare R2 (develop only; play.white-cap.steefbeest.nl)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        # phase 1 (dual publish): an R2 or Worker failure must not block Pages; remove in phase 4 (Pages gone, #055)
+        continue-on-error: true
+        env:
+          GAME: white-cap
+          AWS_ACCESS_KEY_ID: ${{ secrets.PLAY_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.PLAY_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          # R2 does not need the newer default checksums of the AWS CLI
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ] || [ -z "$ACCOUNT" ]; then echo "::notice::play upload not configured yet, skipping"; exit 0; fi
+          trap 'echo "::warning::R2 upload failed (Pages is not affected)"' ERR
+          r2="https://$ACCOUNT.r2.cloudflarestorage.com"
+          build="$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_SHA::7}"
+          aws s3 cp build/web "s3://st33f-play/$GAME/builds/$build/" --recursive --exclude "*.br" --endpoint-url "$r2" --only-show-errors
+          printf '{"build":"%s","sha":"%s","run":%s}\n' "$build" "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/current.json"
+          aws s3 cp "$RUNNER_TEMP/current.json" "s3://st33f-play/$GAME/current.json" --endpoint-url "$r2" --content-type application/json --only-show-errors
+          # keep the newest 3 builds
+          aws s3 ls "s3://st33f-play/$GAME/builds/" --endpoint-url "$r2" | awk '$1=="PRE"{print $2}' | sort -r | tail -n +4 |
+            while read -r old; do aws s3 rm "s3://st33f-play/$GAME/builds/$old" --recursive --endpoint-url "$r2" --only-show-errors; done
+          echo "PLAY_BUILD=$build" >> "$GITHUB_ENV"
+          echo "Play build $build" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the play version is served
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && env.PLAY_BUILD != ''
+        # phase 1 (dual publish): an R2 or Worker failure must not block Pages; remove in phase 4 (Pages gone, #055)
+        continue-on-error: true
+        env:
+          GAME: white-cap
+        run: |
+          trap 'echo "::warning::play version check failed (Pages is not affected)"' ERR
+          got() { curl -sfI "$1" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-play-build"{print $2}'; }
+          for i in $(seq 1 12); do
+            [ "$(got "https://st33f-play.st33fd3v.workers.dev/$GAME/")" = "$PLAY_BUILD" ] && break; sleep 10
+          done
+          [ "$(got "https://st33f-play.st33fd3v.workers.dev/$GAME/")" = "$PLAY_BUILD" ] || { echo "::warning::preview does not serve $PLAY_BUILD"; exit 1; }
+          live=$(got "https://play.$GAME.steefbeest.nl/")
+          if [ -z "$live" ]; then echo "::notice::play.$GAME.steefbeest.nl is not on Cloudflare yet"
+          else
+            # custom domain may lag behind the upload: retry up to ~90 s
+            for i in $(seq 1 9); do
+              [ "$(got "https://play.$GAME.steefbeest.nl/")" = "$PLAY_BUILD" ] && break; sleep 10
+            done
+            [ "$(got "https://play.$GAME.steefbeest.nl/")" = "$PLAY_BUILD" ] || { echo "::warning::live site does not serve $PLAY_BUILD"; exit 1; }
+          fi
+          echo "Served at https://play.$GAME.steefbeest.nl/ (build $PLAY_BUILD)" >> "$GITHUB_STEP_SUMMARY"
+
   # the play version: the release web build of develop on GitHub Pages (free for public repos; files up to 100 MB,
   # the 38 MB engine is too big for Workers static assets)
   pages:
