@@ -1,6 +1,6 @@
 # Replay check for the leaderboards (phase 7c): plays every pending score again with the real Godot sim and sends
 # a verdict back. Free by design (owner decision 2026-11-10): once a day, plus by hand; it stops right away when
-# nothing waits, so a quiet day costs one billed minute. The deploy key is set only on the steps that call curl, and Godot is started with it unset.
+# nothing waits, so a quiet day costs one billed minute. The verify key is set only on the steps that call curl, and Godot is started with it unset.
 name: Verify scores
 
 on:
@@ -29,9 +29,9 @@ jobs:
       - name: Anything waiting?
         id: peek
         env:
-          DEPLOY_KEY: ${{ secrets.ST33F_DEPLOY_KEY_DEV }}
+          DEPLOY_KEY: ${{ secrets.PULSE_VERIFY_KEY_DEV }}
         run: |
-          if [ -z "$DEPLOY_KEY" ]; then echo "::error::ST33F_DEPLOY_KEY_DEV is not set"; exit 1; fi
+          if [ -z "$DEPLOY_KEY" ]; then echo "::error::PULSE_VERIFY_KEY_DEV is not set"; exit 1; fi
           n=$(curl -sf -H "X-Deploy-Key: $DEPLOY_KEY" "$BASE/pending?limit=1" | python3 -c "import json,sys; print(len(json.load(sys.stdin)['scores']))")
           echo "waiting=$n" >> "$GITHUB_OUTPUT"
           echo "pending scores: $n (at least)"
@@ -64,7 +64,7 @@ jobs:
         if: steps.peek.outputs.waiting != '0'
         # key only for the curl calls; Godot runs under env -u so it never sees it
         env:
-          DEPLOY_KEY: ${{ secrets.ST33F_DEPLOY_KEY_DEV }}
+          DEPLOY_KEY: ${{ secrets.PULSE_VERIFY_KEY_DEV }}
         run: |
           godot=~/godot-editor/Godot_v${GODOT_VERSION}-stable_linux.x86_64
           total=0
