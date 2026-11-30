@@ -1426,79 +1426,89 @@ func test_ball_mode() -> void:
 	check(bal.avg_goals >= 1.0 and bal.avg_goals <= 8.0 and bal.nil_pct <= 40.0, "bots score in Strandbal (%.1f goals per match)" % bal.avg_goals)
 
 
-## Android preset for Play (ios-release design-android section 4): unsigned gradle AAB under the steefbeest package,
-## icons from tools/android_icons.gd, and the CI test app derived from it under <package>.debug
+## Android preset for Play (White Kit design 16): unsigned gradle AAB under the steefbeest package, icons from
+## tools/android_icons.gd; the debug test app exists only in the CI checkout
 func test_android_preset() -> void:
 	var cfg := ConfigFile.new()
 	check(cfg.load("res://export_presets.cfg") == OK, "export_presets.cfg loads")
-	var DebugPreset: Script = load("res://tools/android_debug_preset.gd")
-	var web := "preset.%d" % DebugPreset.find(cfg, "Web")
-	var i: int = DebugPreset.find(cfg, "Android")
-	check(i >= 0, "preset Android exists")
-	if i < 0:
+	var found := {}
+	var i := 0
+	while cfg.has_section("preset.%d" % i):
+		found[cfg.get_value("preset.%d" % i, "name", "")] = "preset.%d" % i
+		i += 1
+	check(found.has("Android") and found.has("Web"), "presets Android and Web exist")
+	if not found.has("Android") or not found.has("Web"):
 		return
-	var p := "preset.%d" % i
+	var p: String = found["Android"]
 	var o := p + ".options"
 	var want := {
 		"gradle_build/use_gradle_build": true, "gradle_build/export_format": 1, "gradle_build/target_sdk": "36",
-		"package/unique_name": ANDROID_PACKAGE, "package/signed": false, "version/code": 1, "version/name": "",
+		"gradle_build/min_sdk": "", "package/unique_name": ANDROID_PACKAGE, "package/name": ProjectSettings.get_setting("application/config/name"),
+		"package/signed": false, "version/code": 1, "version/name": "",
 		"architectures/arm64-v8a": true, "architectures/armeabi-v7a": true,
 		"architectures/x86": false, "architectures/x86_64": false, "permissions/internet": true,
+		"launcher_icons/main_192x192": "res://export/android/icons/icon_192.png",
+		"launcher_icons/adaptive_foreground_432x432": "res://export/android/icons/adaptive_foreground_432.png",
+		"launcher_icons/adaptive_background_432x432": "res://export/android/icons/adaptive_background_432.png",
+		"launcher_icons/adaptive_monochrome_432x432": "",
 	}
 	for key in want:
-		var got = cfg.get_value(o, key, null)
+		var got = cfg.get_value(o, key, "<missing>")
 		check(typeof(got) == typeof(want[key]) and got == want[key], "Android preset %s = %s (got %s)" % [key, want[key], got])
 	check(cfg.get_value(p, "platform", "") == "Android", "Android preset platform")
-	check(str(cfg.get_value(p, "export_path", "")).ends_with(".aab"), "Android preset exports an aab")
+	check(cfg.get_value(p, "export_path", "") == "build/android/%s.aab" % ProjectSettings.get_setting("application/config/name").to_lower().replace(" ", "-"), "Android preset exports white-<name>.aab")
 	for key in ["export_filter", "include_filter", "exclude_filter"]:
-		check(cfg.get_value(p, key, "") == cfg.get_value(web, key, null), "Android preset %s equals Web" % key)
-	# online game needs internet only; any other permission is a Play data-safety question
+		check(cfg.get_value(p, key, "") == cfg.get_value(found["Web"], key, "<missing>"), "Android preset %s equals Web" % key)
+	# online game: internet only; any other permission is a Play data-safety question
 	for key in cfg.get_section_keys(o):
 		if key.begins_with("permissions/") and key != "permissions/internet":
 			var v = cfg.get_value(o, key)
 			check(v == false or (v is PackedStringArray and v.is_empty()), "Android preset asks no " + key)
 	check(ProjectSettings.get_setting("display/window/handheld/orientation") == DisplayServer.SCREEN_LANDSCAPE, "landscape on phones")
-	# ios-release fills version name and code by line in a snapshot: each exactly once in the file
+	# release route and ci rewrite by line: each option line exactly once in the file
+	var lines := FileAccess.get_file_as_string("res://export_presets.cfg").split("\n")
+	for key in want:
+		var n := 0
+		for line in lines:
+			if line.begins_with(key + "="):
+				n += 1
+		check(n == 1, "export_presets.cfg has %s exactly once (%d)" % [key, n])
 	var text := FileAccess.get_file_as_string("res://export_presets.cfg")
-	for line in ["version/code=1", "version/name=\"\""]:
-		check(text.split("\n").count(line) == 1, "export_presets.cfg has %s exactly once" % line)
+	check(not text.contains(".debug\""), "debug package never committed")
+	check(FileAccess.get_file_as_string("res://.gitignore").split("\n").has("/android/"), ".gitignore has /android/")
 	var Icons: Script = load("res://tools/android_icons.gd")
-	var sizes := {
-		"launcher_icons/main_192x192": [Icons.MAIN, 192],
-		"launcher_icons/adaptive_foreground_432x432": [Icons.FOREGROUND, 432],
-		"launcher_icons/adaptive_background_432x432": [Icons.BACKGROUND, 432],
-	}
+	var sizes := {Icons.MAIN: 192, Icons.FOREGROUND: 432, Icons.BACKGROUND: 432}
 	var fresh: Dictionary = Icons.all()
-	for key in sizes:
-		var path: String = sizes[key][0]
-		check(cfg.get_value(o, key, "") == path, "Android preset %s = %s" % [key, path])
-		# raw png read: export/ has .gdignore, godot's exporter reads the file the same way
+	for path in sizes:
 		var img := Image.new()
 		var ok := img.load_png_from_buffer(FileAccess.get_file_as_bytes(path)) == OK
-		check(ok and img.get_size() == Vector2i(sizes[key][1], sizes[key][1]), "%s is %d px" % [path, sizes[key][1]])
+		check(ok and img.get_size() == Vector2i(sizes[path], sizes[path]), "%s is %d px" % [path, sizes[path]])
 		if ok:
 			img.convert(Image.FORMAT_RGBA8)
 			var want_img: Image = fresh[path]
 			want_img.convert(Image.FORMAT_RGBA8)
 			check(img.get_data() == want_img.get_data(), "%s matches icon.svg (rerun tools/android_icons.gd)" % path)
-	var bg: Image = fresh[Icons.BACKGROUND]
-	check(not bg.detect_alpha() and bg.get_pixel(0, 0).is_equal_approx(Icons.BG), "adaptive background is opaque #7FD8F0")
+	for path in [Icons.MAIN, Icons.BACKGROUND]:
+		var img: Image = fresh[path]
+		check(not img.detect_alpha(), path + " is opaque")
+	check(fresh[Icons.BACKGROUND].get_pixel(0, 0).is_equal_approx(Icons.BG), "adaptive background is #7FD8F0")
+	# foreground: logo inside the 264 px safe circle, transparent outside
 	var fg: Image = fresh[Icons.FOREGROUND]
-	check(fg.get_pixel(0, 0).a == 0.0 and fg.get_pixel(216, 216).a == 1.0, "adaptive foreground: art centred on transparent")
-	# ci test app: plain apk under <package>.debug, the Android preset itself unchanged
-	check(DebugPreset.add_debug_preset(cfg, "build/android/x-debug.apk") == "", "debug preset added")
-	var d: int = DebugPreset.find(cfg, "Android Debug")
-	check(d >= 0 and not cfg.has_section("preset.%d" % (d + 1)), "debug preset appended last")
-	var dopt := "preset.%d.options" % d
-	check(cfg.get_value(dopt, "package/unique_name", "") == ANDROID_PACKAGE + ".debug", "debug app is %s.debug" % ANDROID_PACKAGE)
-	check(cfg.get_value(dopt, "package/signed") == true and cfg.get_value(dopt, "gradle_build/use_gradle_build") == false
-		and cfg.get_value(dopt, "gradle_build/export_format") == 0 and cfg.get_value(dopt, "gradle_build/target_sdk") == "",
-		"debug preset is a signed prebuilt apk")
-	check(cfg.get_value("preset.%d" % d, "export_path", "") == "build/android/x-debug.apk", "debug preset export path")
-	check(cfg.get_value(dopt, "permissions/internet") == true, "debug preset keeps internet")
-	check(cfg.get_value(o, "package/unique_name") == ANDROID_PACKAGE, "Android preset unchanged by debug preset")
-	check(DebugPreset.add_debug_preset(cfg, "build/android/x-debug.apk") != "", "debug preset refused twice")
-	# P5.1: no old package left anywhere in preset or ci
-	for path in ["res://export_presets.cfg"] + files_under("res://.github/workflows/", [".yml"]):
+	var outside := 0
+	for y in 432:
+		for x in 432:
+			if Vector2(x + 0.5 - 216, y + 0.5 - 216).length() > 132.5 and fg.get_pixel(x, y).a > 0.0:
+				outside += 1
+	check(outside == 0 and fg.get_pixel(216, 216).a == 1.0, "adaptive foreground inside the safe circle (%d px outside)" % outside)
+	# svg (64, 20) is background rect only: art at 2.0625x from offset 84
+	check(fg.get_pixel(216, 125).a == 0.0, "adaptive foreground w/o background rect")
+	# P5.1: no old package left in preset or ci
+	var workflows := files_under("res://.github/workflows/", [".yml"])
+	check(workflows.size() > 0, "workflows readable")
+	for path in ["res://export_presets.cfg"] + workflows:
 		check(not FileAccess.get_file_as_string(path).contains("com.st33f."), "no com.st33f. package in " + path)
-	check(files_under("res://.github/workflows/", [".yml"]).size() > 0, "workflows readable")
+	var ci := FileAccess.get_file_as_string("res://.github/workflows/ci.yml")
+	check(ci.contains("--export-debug \"Android\" \"$apk\"") and ci.contains("\\1.debug\"") and ci.contains("\\1 test\""),
+		"ci builds the test app as <package>.debug, label <name> test")
+	# w/o gradle godot refuses the target sdk override, so ci resets it
+	check(ci.contains("gradle_build\\/target_sdk=\"\""), "ci resets target sdk for the prebuilt apk")
