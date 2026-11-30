@@ -1512,3 +1512,5 @@ func test_android_preset() -> void:
 		"ci builds the test app as <package>.debug, label <name> test")
 	# w/o gradle godot refuses the target sdk override, so ci resets it
 	check(ci.contains("gradle_build\\/target_sdk=\"\""), "ci resets target sdk for the prebuilt apk")
+	# aapt2 piped into grep -q dies of SIGPIPE under pipefail: flaky label check
+	check(not ci.contains("dump badging \"$apk\" | grep -q"), "ci label check reads aapt2 output w/o pipe")

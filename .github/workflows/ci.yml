@@ -194,7 +194,9 @@ jobs:
           aapt2="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/ | sort -V | tail -n1)aapt2"
           got=$("$aapt2" dump packagename "$apk")
           [ "$got" = "$pkg.debug" ] || { echo "::error::APK package is $got, expected $pkg.debug"; exit 1; }
-          "$aapt2" dump badging "$apk" | grep -qF "application-label:'$label test'" \
+          # no pipe into grep -q: aapt2 gets SIGPIPE and pipefail fails the step at random
+          badging=$("$aapt2" dump badging "$apk")
+          grep -qF "application-label:'$label test'" <<<"$badging" \
             || { echo "::error::APK label is not '$label test'"; exit 1; }
           echo "Android test app: $pkg.debug ($label test)" >> "$GITHUB_STEP_SUMMARY"
           ls -la build/android
