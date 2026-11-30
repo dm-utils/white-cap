@@ -7,6 +7,7 @@ const LOCAL_SEED_2026_11_10 := 1706776782 # FNV-1a over "white-cap-daily-2026-11
 const LocalBackend := preload("res://platform/local_backend.gd")
 const BootScript := preload("res://boot/boot.gd")
 const ContentScript := preload("res://sim/content.gd")
+const ANDROID_PACKAGE := "nl.steefbeest.whitecap"
 
 var _passed := 0
 var _failed := 0
@@ -14,6 +15,7 @@ var _failed := 0
 
 func _ready() -> void:
 	test_every_script_compiles()
+	test_android_preset()
 	test_data_loads()
 	test_roster_data()
 	test_every_text_key_exists()
@@ -1422,3 +1424,81 @@ func test_ball_mode() -> void:
 	var bal := BallBalanceRunner.run(8, "normal", 11)
 	print("ball: light balance, 8 matches: %.1f goals per match, 0-0 %.0f %%" % [bal.avg_goals, bal.nil_pct])
 	check(bal.avg_goals >= 1.0 and bal.avg_goals <= 8.0 and bal.nil_pct <= 40.0, "bots score in Strandbal (%.1f goals per match)" % bal.avg_goals)
+
+
+## Android preset for Play (ios-release design-android section 4): unsigned gradle AAB under the steefbeest package,
+## icons from tools/android_icons.gd, and the CI test app derived from it under <package>.debug
+func test_android_preset() -> void:
+	var cfg := ConfigFile.new()
+	check(cfg.load("res://export_presets.cfg") == OK, "export_presets.cfg loads")
+	var DebugPreset: Script = load("res://tools/android_debug_preset.gd")
+	var web := "preset.%d" % DebugPreset.find(cfg, "Web")
+	var i: int = DebugPreset.find(cfg, "Android")
+	check(i >= 0, "preset Android exists")
+	if i < 0:
+		return
+	var p := "preset.%d" % i
+	var o := p + ".options"
+	var want := {
+		"gradle_build/use_gradle_build": true, "gradle_build/export_format": 1, "gradle_build/target_sdk": "36",
+		"package/unique_name": ANDROID_PACKAGE, "package/signed": false, "version/code": 1, "version/name": "",
+		"architectures/arm64-v8a": true, "architectures/armeabi-v7a": true,
+		"architectures/x86": false, "architectures/x86_64": false, "permissions/internet": true,
+	}
+	for key in want:
+		var got = cfg.get_value(o, key, null)
+		check(typeof(got) == typeof(want[key]) and got == want[key], "Android preset %s = %s (got %s)" % [key, want[key], got])
+	check(cfg.get_value(p, "platform", "") == "Android", "Android preset platform")
+	check(str(cfg.get_value(p, "export_path", "")).ends_with(".aab"), "Android preset exports an aab")
+	for key in ["export_filter", "include_filter", "exclude_filter"]:
+		check(cfg.get_value(p, key, "") == cfg.get_value(web, key, null), "Android preset %s equals Web" % key)
+	# online game needs internet only; any other permission is a Play data-safety question
+	for key in cfg.get_section_keys(o):
+		if key.begins_with("permissions/") and key != "permissions/internet":
+			var v = cfg.get_value(o, key)
+			check(v == false or (v is PackedStringArray and v.is_empty()), "Android preset asks no " + key)
+	check(ProjectSettings.get_setting("display/window/handheld/orientation") == DisplayServer.SCREEN_LANDSCAPE, "landscape on phones")
+	# ios-release fills version name and code by line in a snapshot: each exactly once in the file
+	var text := FileAccess.get_file_as_string("res://export_presets.cfg")
+	for line in ["version/code=1", "version/name=\"\""]:
+		check(text.split("\n").count(line) == 1, "export_presets.cfg has %s exactly once" % line)
+	var Icons: Script = load("res://tools/android_icons.gd")
+	var sizes := {
+		"launcher_icons/main_192x192": [Icons.MAIN, 192],
+		"launcher_icons/adaptive_foreground_432x432": [Icons.FOREGROUND, 432],
+		"launcher_icons/adaptive_background_432x432": [Icons.BACKGROUND, 432],
+	}
+	var fresh: Dictionary = Icons.all()
+	for key in sizes:
+		var path: String = sizes[key][0]
+		check(cfg.get_value(o, key, "") == path, "Android preset %s = %s" % [key, path])
+		# raw png read: export/ has .gdignore, godot's exporter reads the file the same way
+		var img := Image.new()
+		var ok := img.load_png_from_buffer(FileAccess.get_file_as_bytes(path)) == OK
+		check(ok and img.get_size() == Vector2i(sizes[key][1], sizes[key][1]), "%s is %d px" % [path, sizes[key][1]])
+		if ok:
+			img.convert(Image.FORMAT_RGBA8)
+			var want_img: Image = fresh[path]
+			want_img.convert(Image.FORMAT_RGBA8)
+			check(img.get_data() == want_img.get_data(), "%s matches icon.svg (rerun tools/android_icons.gd)" % path)
+	var bg: Image = fresh[Icons.BACKGROUND]
+	check(not bg.detect_alpha() and bg.get_pixel(0, 0).is_equal_approx(Icons.BG), "adaptive background is opaque #7FD8F0")
+	var fg: Image = fresh[Icons.FOREGROUND]
+	check(fg.get_pixel(0, 0).a == 0.0 and fg.get_pixel(216, 216).a == 1.0, "adaptive foreground: art centred on transparent")
+	# ci test app: plain apk under <package>.debug, the Android preset itself unchanged
+	check(DebugPreset.add_debug_preset(cfg, "build/android/x-debug.apk") == "", "debug preset added")
+	var d: int = DebugPreset.find(cfg, "Android Debug")
+	check(d >= 0 and not cfg.has_section("preset.%d" % (d + 1)), "debug preset appended last")
+	var dopt := "preset.%d.options" % d
+	check(cfg.get_value(dopt, "package/unique_name", "") == ANDROID_PACKAGE + ".debug", "debug app is %s.debug" % ANDROID_PACKAGE)
+	check(cfg.get_value(dopt, "package/signed") == true and cfg.get_value(dopt, "gradle_build/use_gradle_build") == false
+		and cfg.get_value(dopt, "gradle_build/export_format") == 0 and cfg.get_value(dopt, "gradle_build/target_sdk") == "",
+		"debug preset is a signed prebuilt apk")
+	check(cfg.get_value("preset.%d" % d, "export_path", "") == "build/android/x-debug.apk", "debug preset export path")
+	check(cfg.get_value(dopt, "permissions/internet") == true, "debug preset keeps internet")
+	check(cfg.get_value(o, "package/unique_name") == ANDROID_PACKAGE, "Android preset unchanged by debug preset")
+	check(DebugPreset.add_debug_preset(cfg, "build/android/x-debug.apk") != "", "debug preset refused twice")
+	# P5.1: no old package left anywhere in preset or ci
+	for path in ["res://export_presets.cfg"] + files_under("res://.github/workflows/", [".yml"]):
+		check(not FileAccess.get_file_as_string(path).contains("com.st33f."), "no com.st33f. package in " + path)
+	check(files_under("res://.github/workflows/", [".yml"]).size() > 0, "workflows readable")

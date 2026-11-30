@@ -169,8 +169,11 @@ jobs:
           export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$RUNNER_TEMP/debug.keystore"
           export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
           export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
-          timeout 600 godot --headless --path . --export-debug "Android" build/android/white-cap-debug.apk
+          # preset Android is the unsigned Play AAB; the test app is a plain APK under <package>.debug next to it
+          timeout 120 godot --headless --path . -s res://tools/android_debug_preset.gd -- build/android/white-cap-debug.apk
+          timeout 600 godot --headless --path . --export-debug "Android Debug" build/android/white-cap-debug.apk
           ls -la build/android
+          echo "::notice::Android test app is nl.steefbeest.whitecap.debug; a test app installed under the old package stays beside it (uninstall it by hand)"
 
       - name: Scan build snapshot for secrets
         run: |
