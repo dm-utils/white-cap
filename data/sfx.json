@@ -61,7 +61,7 @@
       { "type": "triangle", "f0": 988, "f1": 988, "t": 0.11, "dur": 0.12, "attack": 0.003, "curve": 2, "gain": 0.55 },
       { "type": "triangle", "f0": 1175, "f1": 1175, "t": 0.22, "dur": 0.12, "attack": 0.003, "curve": 2, "gain": 0.55 },
       { "type": "triangle", "f0": 1568, "f1": 1568, "t": 0.33, "dur": 0.4, "attack": 0.003, "curve": 1.5, "gain": 0.6, "vib": [6, 0.3] } ] },
-    "prick":       { "note": "puffer attack: a burst of spines", "layers": [
+    "prick":       { "note": "puffer attack: a burst of spines", "peak_dbfs": -5.5, "layers": [
       { "type": "noise", "f0": 8000, "f1": 5000, "t": 0.0, "dur": 0.03, "attack": 0.001, "curve": 3, "gain": 0.6 },
       { "type": "triangle", "f0": 3200, "f1": 2400, "t": 0.0, "dur": 0.04, "attack": 0.001, "curve": 3, "gain": 0.5 },
       { "type": "noise", "f0": 7000, "f1": 4500, "t": 0.035, "dur": 0.03, "attack": 0.001, "curve": 3, "gain": 0.5 },
