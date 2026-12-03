@@ -147,21 +147,42 @@ jobs:
         if: always()
         run: mkdir -p build/shots && python3 -I tools/contact_sheet.py build/shots "White Cap — ${GITHUB_REF_NAME}"
 
-      - name: Android debug build
+      - name: Android debug build (test app <app id>.debug, never committed)
         env:
           ANDROID_DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
         run: |
+          set -euo pipefail
+          p=export_presets.cfg
+          apk=build/android/white-cap-debug.apk
+          one() { [ "$(grep -cE "$1" "$p")" = 1 ] || { echo "::error::$p needs exactly one line matching $1"; exit 1; }; }
+          one '^package/unique_name="nl\.steefbeest\.white[a-z]+"$'
+          one '^package/name="White [A-Z][a-z]+"$'
+          one '^gradle_build/use_gradle_build=true$'
+          one '^gradle_build/export_format=1$'
+          one '^package/signed=false$'
+          if grep -n 'com[.]st33f[.]' "$p" .github/workflows/*.yml; then echo "::error::com.st33f package left"; exit 1; fi
+          pkg=$(grep -E '^package/unique_name=' "$p" | cut -d'"' -f2)
+          label=$(grep -E '^package/name=' "$p" | cut -d'"' -f2)
+          # debug test app next to the Play app (ADR 0008 amendment 1 D3): runner checkout only;
+          # target sdk back to default: godot refuses an sdk override w/o gradle build
+          sed -i -E \
+            -e 's/^gradle_build\/target_sdk="[0-9]*"$/gradle_build\/target_sdk=""/' \
+            -e 's/^(package\/unique_name="[^"]+)"$/\1.debug"/' \
+            -e 's/^(package\/name="[^"]+)"$/\1 test"/' \
+            -e 's/^gradle_build\/use_gradle_build=true$/gradle_build\/use_gradle_build=false/' \
+            -e 's/^gradle_build\/export_format=1$/gradle_build\/export_format=0/' \
+            -e 's/^package\/signed=false$/package\/signed=true/' "$p"
           sudo update-alternatives --set java /usr/lib/jvm/temurin-17-jdk-amd64/bin/java || true
           export JAVA_HOME=${JAVA_HOME_17_X64}
           # one fixed test key (secret ANDROID_DEBUG_KEYSTORE_B64) so a new build installs over the old one;
-          # without it a throwaway key per run (then uninstall the old app first)
+          # without it a throwaway key per run (then uninstall the old test app first). Never an upload key.
           if [ -n "$ANDROID_DEBUG_KEYSTORE_B64" ]; then
             printf '%s' "$ANDROID_DEBUG_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/debug.keystore"
           else
-            keytool -genkeypair -v -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -alias androiddebugkey \
+            keytool -genkeypair -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -alias androiddebugkey \
               -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
           fi
-          mkdir -p ~/.config/godot
+          mkdir -p ~/.config/godot build/android
           for f in editor_settings-4.tres "editor_settings-${GODOT_VERSION%.*}.tres"; do
             printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' \
               "$ANDROID_SDK_ROOT" "$JAVA_HOME" > ~/.config/godot/$f
@@ -169,7 +190,15 @@ jobs:
           export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$RUNNER_TEMP/debug.keystore"
           export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
           export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
-          timeout 600 godot --headless --path . --export-debug "Android" build/android/white-cap-debug.apk
+          timeout 600 godot --headless --path . --export-debug "Android" "$apk"
+          aapt2="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/ | sort -V | tail -n1)aapt2"
+          got=$("$aapt2" dump packagename "$apk")
+          [ "$got" = "$pkg.debug" ] || { echo "::error::APK package is $got, expected $pkg.debug"; exit 1; }
+          # no pipe into grep -q: aapt2 gets SIGPIPE and pipefail fails the step at random
+          badging=$("$aapt2" dump badging "$apk")
+          grep -qF "application-label:'$label test'" <<<"$badging" \
+            || { echo "::error::APK label is not '$label test'"; exit 1; }
+          echo "Android test app: $pkg.debug ($label test)" >> "$GITHUB_STEP_SUMMARY"
           ls -la build/android
 
       - name: Scan build snapshot for secrets

@@ -1211,6 +1211,8 @@ re-run the human table of 7.2 after b1 with all free animals.
 White-kit ADR 0008 (2026-11-18): the technical name is `white-cap` (repository, game id `[st33f] game`, i18n namespace,
 addresses `play.white-cap.steefbeest.nl` and `white-cap.steefbeest.nl`, `white-cap-my-data.json`, offline daily salt
 `white-cap-daily-`); the player-facing title is "White Cap", the logo text `WHITE CAP`, the Windows executable
-`WhiteCap.exe`, the Android debug artifact `white-cap-debug.apk`. The app id stays `com.st33f.whitecap`. Pulse still
+`WhiteCap.exe`, the Android debug artifact `white-cap-debug.apk`. The app id is `nl.steefbeest.whitecap` (Play AAB, preset
+`Android`); the CI test app is `nl.steefbeest.whitecap.debug`, label "White Cap test" (White Kit ADR 0008 amendment 1,
+2026-11-30, replaces `com.st33f.whitecap`). Pulse still
 accepts the old game id `whitecap` from installed builds until its alias is removed. The offline daily of every date
 changed with the new salt. Older ADRs keep the old spelling.

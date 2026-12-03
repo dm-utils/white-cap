@@ -3,6 +3,8 @@
 *.translation
 export_credentials.cfg
 android/build/
+# gradle build template of a local editor export (release route installs its own)
+/android/
 
 # Build output
 build/
