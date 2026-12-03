@@ -104,7 +104,7 @@ def main() -> None:
     os.makedirs(WAV_DIR, exist_ok=True)
     failures = []
     for name, sound in SPEC["sounds"].items():
-        samples = render(name, sound, rate, float(SPEC["peak_dbfs"]))
+        samples = render(name, sound, rate, float(sound.get("peak_dbfs", SPEC["peak_dbfs"])))  # per-sound override for codec overshoot
         wav = os.path.join(WAV_DIR, f"{name}.wav")
         write_wav(wav, samples, rate)
         peak = 20 * math.log10(max(abs(v) for v in samples))

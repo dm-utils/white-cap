@@ -37,6 +37,8 @@ func _ready() -> void:
 	test_setting_declarations()
 	test_every_language_complete()
 	test_cutouts_build()
+	test_orientation_both_landscapes()
+	test_ios_preset()
 	test_island_view()
 	test_fx_draw()
 	test_sfx()
@@ -1464,7 +1466,7 @@ func test_android_preset() -> void:
 		if key.begins_with("permissions/") and key != "permissions/internet":
 			var v = cfg.get_value(o, key)
 			check(v == false or (v is PackedStringArray and v.is_empty()), "Android preset asks no " + key)
-	check(ProjectSettings.get_setting("display/window/handheld/orientation") == DisplayServer.SCREEN_LANDSCAPE, "landscape on phones")
+	check(ProjectSettings.get_setting("display/window/handheld/orientation") == 4, "sensor landscape on phones (both sides)")
 	# release route and ci rewrite by line: each option line exactly once in the file
 	var lines := FileAccess.get_file_as_string("res://export_presets.cfg").split("\n")
 	for key in want:
@@ -1514,3 +1516,39 @@ func test_android_preset() -> void:
 	check(ci.contains("gradle_build\\/target_sdk=\"\""), "ci resets target sdk for the prebuilt apk")
 	# aapt2 piped into grep -q dies of SIGPIPE under pipefail: flaky label check
 	check(not ci.contains("dump badging \"$apk\" | grep -q"), "ci label check reads aapt2 output w/o pipe")
+
+
+## Sensor landscape (4): iOS gets LandscapeLeft+Right, Android sensorLandscape; 0 locked one side.
+func test_orientation_both_landscapes() -> void:
+	check(int(ProjectSettings.get_setting("display/window/handheld/orientation")) == 4, "orientation is sensor landscape (both sides)")
+	check(int(ProjectSettings.get_setting("display/window/size/viewport_width")) > int(ProjectSettings.get_setting("display/window/size/viewport_height")), "viewport is landscape")
+
+
+## iOS preset: bundle id, no tracking, declared data types match what the game sends (crash, report, play, account).
+func test_ios_preset() -> void:
+	var cfg := ConfigFile.new()
+	check(cfg.load("res://export_presets.cfg") == OK, "export presets load")
+	var found := ""
+	var platforms: Array = []
+	for s in cfg.get_sections():
+		if cfg.has_section_key(s, "platform"):
+			platforms.append(cfg.get_value(s, "platform"))
+		if cfg.get_value(s, "platform", "") == "iOS":
+			found = s
+	for p in ["Web", "Windows Desktop", "Android", "iOS"]:
+		check(platforms.has(p), "%s preset kept" % p)
+	if found == "":
+		check(false, "an iOS preset exists")
+		return
+	var o := found + ".options"
+	check(cfg.get_value(o, "application/bundle_identifier", "") == "nl.steefbeest.whitecap", "ios bundle id")
+	check(cfg.get_value(o, "privacy/tracking_enabled", true) == false, "ios: no tracking")
+	for t in ["crash_data", "gameplay_content", "other_user_content", "product_interaction", "email_address", "user_id"]:
+		var k := "privacy/collected_data/%s/" % t
+		check(cfg.get_value(o, k + "collected", false) == true and cfg.get_value(o, k + "used_for_tracking", true) == false, "ios privacy: %s declared, not for tracking" % t)
+	for t in ["gameplay_content", "other_user_content", "email_address", "user_id"]:
+		check(cfg.get_value(o, "privacy/collected_data/%s/linked_to_user" % t, false) == true, "ios privacy: %s linked to user" % t)
+	for t in ["crash_data", "product_interaction"]:
+		check(cfg.get_value(o, "privacy/collected_data/%s/linked_to_user" % t, true) == false, "ios privacy: %s not linked" % t)
+	for f in ["res://export/ios/icons/icon_1024.png", "res://export/ios/blank.png"]:
+		check(FileAccess.file_exists(f), "ios asset %s" % f)

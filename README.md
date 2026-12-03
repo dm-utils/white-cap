@@ -3,6 +3,7 @@
 Beach animals brawl on a shrinking island while the tide comes in. Godot 4.7.2 (pinned), GDScript.
 
 Play the test version: https://play.white-cap.steefbeest.nl/ (Android test app: `/android.apk`). Promo site: https://white-cap.steefbeest.nl/.
+An iOS preset (landscape on both sides, privacy data declared) is in place for TestFlight; icons: `godot --headless --path . -s res://tools/ios_icons.gd`.
 
 Android test app: `nl.steefbeest.whitecap.debug`, label "White Cap test". It installs next to the old test app
 (`com.st33f.whitecap`, label "White Cap"), which no longer updates; local progress does not move to the new app. Sign in
