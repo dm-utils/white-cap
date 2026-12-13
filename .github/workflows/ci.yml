@@ -217,23 +217,23 @@ jobs:
         with:
           name: web
           path: build/web
-          retention-days: 7
+          retention-days: 1
       - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: build/windows
-          retention-days: 7
+          retention-days: 1
       - uses: actions/upload-artifact@v7
         with:
           name: android-debug
           path: build/android/*.apk
-          retention-days: 7
+          retention-days: 1
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: smoke-shots
           path: build/shots
-          retention-days: 7
+          retention-days: 1
       - name: Android test app next to the play version (play.<game>.steefbeest.nl/android.apk)
         if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
         run: cp build/android/*.apk build/web/android.apk
